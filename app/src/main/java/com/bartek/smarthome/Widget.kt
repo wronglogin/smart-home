@@ -242,6 +242,58 @@ object WidgetActions {
         }
     }
 
+    /** notify.mobile_app_… services in HA = phones with the Home Assistant app. */
+    suspend fun phones(ha: HomeAssistantSource): List<String> {
+        val a = JSONArray(ha.servicesJson())
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            if (o.optString("domain") != "notify") continue
+            val sv = o.optJSONObject("services") ?: continue
+            return sv.keys().asSequence().filter { it.startsWith("mobile_app_") }.sorted().toList()
+        }
+        return emptyList()
+    }
+
+    /**
+     * Instant refresh: a HA automation that, when any widget entity changes, tells the Home Assistant app on this
+     * phone to send a broadcast straight to the widget (command_broadcast_intent). No polling, no battery cost.
+     * One automation per phone, covering all Różana widgets on it.
+     */
+    suspend fun installPush(ctx: Context, notify: String): Int {
+        val store = Store(ctx)
+        val ha = HomeAssistantSource(store)
+        val tiles = allTiles(ctx, store)
+        val ents = tiles.filter { !it.isArea && !it.isAction }.map { it.id }.toMutableSet()
+        val areas = tiles.filter { it.isArea }.map { it.id }
+        if (areas.isNotEmpty()) {
+            val tpl = areas.joinToString("") { "{{ area_entities('" + it + "') | select('search', '^light[.]') | join(',') }}," }
+            ents += ha.render(tpl).split(',').map { it.trim() }.filter { it.contains('.') }
+        }
+        if (ents.isEmpty()) return 0
+        val trigger = JSONObject().put("trigger", "state").put("entity_id", JSONArray(ents.sorted())).put("to", JSONObject.NULL)
+        val push = JSONObject().put("message", "command_broadcast_intent").put(
+            "data",
+            JSONObject()
+                .put("intent_package_name", ctx.packageName)
+                .put("intent_action", RozanaWidget.ACTION_REFRESH)
+                .put("intent_class_name", RozanaWidget::class.java.name),
+        )
+        val cfg = JSONObject()
+            .put("alias", "Różana – odśwież widget (" + notify.removePrefix("mobile_app_") + ")")
+            .put("description", "Utworzone przez aplikację Różana. Gdy zmieni się stan przycisku z widgetu, telefon od razu odświeża widget. Lista encji aktualizuje się przy zapisie widgetu.")
+            .put("mode", "restart")
+            .put("triggers", JSONArray().put(trigger))
+            .put("conditions", JSONArray())
+            .put(
+                "actions",
+                JSONArray()
+                    .put(JSONObject().put("delay", JSONObject().put("seconds", 1)))
+                    .put(JSONObject().put("action", "notify.$notify").put("data", push)),
+            )
+        ha.saveAutomation("rozana_widget_" + notify.removePrefix("mobile_app_"), cfg)
+        return ents.size
+    }
+
     fun toast(ctx: Context, msg: String) {
         Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
     }
@@ -263,7 +315,15 @@ class RozanaWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            // Sent by the Home Assistant app when HA pushes "something changed" (automation made in the widget setup).
+            val pending = goAsync()
+            WidgetActions.refreshAll(context) { pending.finish() }
+            return
+        }
         if (intent.action != ACTION_TAP) return
+        // Only taps from our own widget switch devices (the receiver is reachable by other apps).
+        if (intent.getStringExtra(EXTRA_SECRET) != secret(Store(context))) return
         val wid = intent.getIntExtra(EXTRA_WIDGET, -1)
         val slot = intent.getIntExtra(EXTRA_SLOT, -1)
         val tile = WidgetStore.tiles(Store(context), wid).getOrNull(slot) ?: return
@@ -273,6 +333,16 @@ class RozanaWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TAP = "com.bartek.smarthome.WIDGET_TAP"
+        const val ACTION_REFRESH = "com.bartek.smarthome.WIDGET_REFRESH"
+        const val EXTRA_SECRET = "s"
+
+        fun secret(store: Store): String {
+            val s = store.get("widget_secret")
+            if (s.isNotBlank()) return s
+            val n = java.util.UUID.randomUUID().toString()
+            store.set("widget_secret", n)
+            return n
+        }
         const val EXTRA_WIDGET = "widget"
         const val EXTRA_SLOT = "slot"
         const val MAX = 6
@@ -339,7 +409,7 @@ class RozanaWidget : AppWidgetProvider() {
                     PendingIntent.getActivity(ctx, wid * 10 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 } else {
                     val intent = Intent(ctx, RozanaWidget::class.java).setAction(ACTION_TAP)
-                        .putExtra(EXTRA_WIDGET, wid).putExtra(EXTRA_SLOT, i)
+                        .putExtra(EXTRA_WIDGET, wid).putExtra(EXTRA_SLOT, i).putExtra(EXTRA_SECRET, secret(store))
                     PendingIntent.getBroadcast(ctx, wid * 10 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 }
                 rv.setOnClickPendingIntent(TILE[i], pi)

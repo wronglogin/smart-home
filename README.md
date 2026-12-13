@@ -43,7 +43,12 @@ z Home Assistant: dowolna encja (gniazdko, TV, skrypt, scena…) albo **„Świa
 
 - Stuknięcie włącza/wyłącza (najpierw sprawdza aktualny stan w HA, więc zmiany głosem nie mylą widgetu).
 - Przy przycisku z opcją „Pytaj przed wyłączeniem” (domyślnie Komputer) wyłączenie trzeba potwierdzić.
-- Stan odświeża się po stuknięciu, po wyjściu z aplikacji i co 30 minut.
+- **Odświeżanie na żywo:** przy zapisie widgetu Różana tworzy w HA automatyzację „Różana – odśwież widget”.
+  Gdy któryś przycisk zmieni stan (też głosem czy automatyką), HA wysyła do aplikacji Home Assistant na telefonie
+  polecenie `command_broadcast_intent`, a ta od razu odświeża widget. Bez odpytywania, bez zużycia baterii.
+  Wymaga aplikacji Home Assistant na telefonie i tokenu administratora. Na Samsungu dodaj Różanę i Home Assistant
+  do „Aplikacji, które nigdy nie są usypiane” (Ustawienia → Bateria → Limity użycia w tle).
+- Bez tego stan odświeża się po stuknięciu, po wyjściu z aplikacji i co 30 minut.
 - Zmiana przycisków: przytrzymaj widget → Ustawienia (Android 12+).
 
 ## Ograniczenia

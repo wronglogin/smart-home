@@ -23,14 +23,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** Something from Home Assistant that can go on the widget. */
 data class WidgetOption(val type: String, val id: String, val name: String, val sub: String)
 
 /** Opens when the widget is added (and when it's edited): choose up to 6 buttons. */
+/** Chosen phone (notify.mobile_app_… without "notify."), "-" = live refresh off. */
+const val K_PHONE = "widget_phone"
+
 class WidgetConfigActivity : ComponentActivity() {
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -48,14 +53,26 @@ class WidgetConfigActivity : ComponentActivity() {
         setContent {
             SmartHomeTheme {
                 Surface(color = Palette.Bg, modifier = Modifier.fillMaxSize()) {
-                    WidgetConfigScreen(store, start) { save(store, it) }
+                    WidgetConfigScreen(store, start) { tiles, phone -> save(store, tiles, phone) }
                 }
             }
         }
     }
 
-    private fun save(store: Store, tiles: List<WidgetTile>) {
+    private fun save(store: Store, tiles: List<WidgetTile>, phone: String?) {
         WidgetStore.save(store, widgetId, tiles)
+        store.set(K_PHONE, phone ?: "-")
+        if (phone != null) {
+            val app = applicationContext
+            WidgetActions.scope.launch {
+                try {
+                    val n = WidgetActions.installPush(app, phone)
+                    WidgetActions.toast(app, if (n > 0) "Widget: odświeżanie na żywo włączone ($n encji)" else "Widget: brak encji do śledzenia")
+                } catch (e: Exception) {
+                    WidgetActions.toast(app, "Nie udało się dodać automatyzacji w HA: ${e.message}")
+                }
+            }
+        }
         val mgr = AppWidgetManager.getInstance(this)
         RozanaWidget.draw(this, mgr, widgetId)
         WidgetActions.refreshAll(this)
@@ -105,14 +122,19 @@ private fun suggest(opts: List<WidgetOption>): List<WidgetTile> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (List<WidgetTile>) -> Unit) {
+private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (List<WidgetTile>, String?) -> Unit) {
     val ha = remember { HomeAssistantSource(store) }
+    val resolver = LocalContext.current.contentResolver
     val tiles = remember { mutableStateListOf<WidgetTile>().apply { addAll(start) } }
     var options by remember { mutableStateOf<List<WidgetOption>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var picking by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
+    var phones by remember { mutableStateOf<List<String>>(emptyList()) }
+    val savedPhone = remember { store.get(K_PHONE) }
+    var phone by remember { mutableStateOf<String?>(null) }
+    var live by remember { mutableStateOf(savedPhone != "-") }
 
     LaunchedEffect(Unit) {
         if (!ha.isConfigured()) {
@@ -121,6 +143,8 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
             try {
                 options = loadOptions(ha)
                 if (tiles.isEmpty()) tiles.addAll(suggest(options))
+                phones = runCatching { WidgetActions.phones(ha) }.getOrDefault(emptyList())
+                phone = phones.firstOrNull { it == savedPhone } ?: guessPhone(phones, resolver)
             } catch (e: Exception) {
                 error = "Nie udało się pobrać listy z Home Assistant: ${e.message}"
             }
@@ -165,13 +189,42 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
             }
         }
 
+        if (phones.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Tile).padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Odświeżanie na żywo")
+                        Text(
+                            "Różana doda w HA automatyzację: gdy coś się przełączy (też głosem), aplikacja Home Assistant na tym telefonie od razu odświeży widget.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(live, { live = it })
+                }
+                if (live && phones.size > 1) {
+                    Text("Ten telefon w Home Assistant:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    phones.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { phone = p },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(phone == p, { phone = p })
+                            Text(p.removePrefix("mobile_app_"))
+                        }
+                    }
+                }
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
                 onClick = { picking = true },
                 enabled = tiles.size < RozanaWidget.MAX && options.isNotEmpty(),
                 modifier = Modifier.weight(1f),
             ) { Text("Dodaj przycisk") }
-            Button(onClick = { onSave(tiles.toList()) }, enabled = tiles.isNotEmpty(), modifier = Modifier.weight(1f)) {
+            Button(onClick = { onSave(tiles.toList(), if (live && phones.isNotEmpty()) phone ?: phones.first() else null) }, enabled = tiles.isNotEmpty(), modifier = Modifier.weight(1f)) {
                 Text("Zapisz")
             }
         }
@@ -262,4 +315,16 @@ private fun EditDialog(t: WidgetTile, onDismiss: () -> Unit, onSave: (WidgetTile
             }
         },
     )
+}
+
+/** Picks this phone's notify service by its name (e.g. "Galaxy S23" → mobile_app_galaxy_s23). */
+private fun guessPhone(phones: List<String>, resolver: android.content.ContentResolver): String? {
+    if (phones.isEmpty()) return null
+    fun slug(x: String?) = (x ?: "").lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+    val names = listOf(
+        slug(runCatching { android.provider.Settings.Global.getString(resolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()),
+        slug(android.os.Build.MODEL),
+    ).filter { it.isNotBlank() }
+    return names.firstNotNullOfOrNull { n -> phones.firstOrNull { it.removePrefix("mobile_app_") == n } ?: phones.firstOrNull { it.contains(n) } }
+        ?: phones.first()
 }

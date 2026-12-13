@@ -173,6 +173,14 @@ class HomeAssistantSource(private val store: Store) : DeviceSource {
         post("/api/services/$domain/$service", data)
     }
 
+    /** All HA services as JSON (used to find this phone's notify.mobile_app_… service). */
+    suspend fun servicesJson(): String = get("/api/services")
+
+    /** Creates or replaces a HA automation (same API the HA editor uses; needs an admin token). */
+    suspend fun saveAutomation(id: String, config: JSONObject) {
+        post("/api/config/automation/config/$id", config)
+    }
+
     /** Renders a HA template – many states in one request. */
     suspend fun render(template: String): String = post("/api/template", JSONObject().put("template", template))
 
