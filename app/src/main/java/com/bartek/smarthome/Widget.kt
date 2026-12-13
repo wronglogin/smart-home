@@ -34,18 +34,27 @@ data class WidgetTile(
     val name: String,
     val icon: String,
     val confirmOff: Boolean = false,
+    /** Entity whose state the tile shows (empty = [id]); e.g. binary_sensor.komputer_wlaczony. */
+    val stateId: String = "",
+    /** Own action like on the dashboard button ("script.komputer_przelacz"); empty = switch [id] on/off. */
+    val svc: String = "",
+    /** JSON data for [svc] (entity_id etc.). */
+    val sdata: String = "",
 ) {
     val isArea: Boolean get() = type == "area"
     val domain: String get() = if (isArea) "light" else id.substringBefore(".")
-    val key: String get() = "$type:$id"
+    val stateEntity: String get() = stateId.ifBlank { id }
+    val key: String get() = if (isArea) "area:$id" else "entity:$stateEntity"
     /** Scripts, scenes and buttons have no on/off – a tap just runs them. */
-    val isAction: Boolean get() = !isArea && domain in setOf("script", "scene", "button", "input_button")
+    val isAction: Boolean get() = !isArea && svc.isBlank() && stateId.isBlank() && domain in setOf("script", "scene", "button", "input_button")
 
     fun toJson(): JSONObject = JSONObject().put("t", type).put("id", id).put("n", name).put("i", icon).put("c", confirmOff)
+        .put("s", stateId).put("sv", svc).put("sd", sdata)
 
     companion object {
         fun from(o: JSONObject) = WidgetTile(
             o.optString("t", "entity"), o.optString("id"), o.optString("n"), o.optString("i"), o.optBoolean("c", false),
+            o.optString("s"), o.optString("sv"), o.optString("sd"),
         )
     }
 }
@@ -56,6 +65,9 @@ object WidgetIcons {
 
     val all = listOf(
         Icon("bulb", R.drawable.ic_w_bulb, 0xFFFFC107.toInt()),
+        Icon("sofa", R.drawable.ic_w_sofa, 0xFFFFC107.toInt()),
+        Icon("bed", R.drawable.ic_w_bed, 0xFFFFC107.toInt()),
+        Icon("kitchen", R.drawable.ic_w_kitchen, 0xFFFFC107.toInt()),
         Icon("tree", R.drawable.ic_w_tree, 0xFF66BB6A.toInt()),
         Icon("pc", R.drawable.ic_w_pc, 0xFF4FC3F7.toInt()),
         Icon("tv", R.drawable.ic_w_tv, 0xFF9FA8DA.toInt()),
@@ -72,6 +84,9 @@ object WidgetIcons {
         val s = (name + " " + id).lowercase()
         return when {
             "choink" in s || "tree" in s -> "tree"
+            "sofa" in s || "salon" in s -> "sofa"
+            "bed" in s || "sypial" in s -> "bed"
+            "kitchen" in s || "kuchni" in s || "silverware" in s -> "kitchen"
             "komputer" in s || " pc" in " $s" || "computer" in s -> "pc"
             domain == "media_player" || "tv" in s || "telewiz" in s -> "tv"
             domain == "light" || "światł" in s || "lamp" in s -> "bulb"
@@ -176,7 +191,7 @@ object WidgetActions {
         for (t in tiles) {
             tpl.append(t.key).append('=')
             if (t.isArea) tpl.append("{{ area_entities('").append(t.id).append("') | select('search', '^light[.]') | select('is_state', 'on') | list | count }}")
-            else tpl.append("{{ states('").append(t.id).append("') }}")
+            else tpl.append("{{ states('").append(t.stateEntity).append("') }}")
             tpl.append('\n')
         }
         val out = ha.render(tpl.toString())
@@ -195,16 +210,21 @@ object WidgetActions {
         withTimeoutOrNull(3500) { runCatching { fetch(ctx, listOf(t)) } }
         val on = WidgetStore.isOn(t, WidgetStore.states(store)[t.key])
         val data = if (t.isArea) JSONObject().put("area_id", t.id) else JSONObject().put("entity_id", t.id)
-        when (t.domain) {
+        if (t.svc.contains('.')) {
+            // Same action as the dashboard button.
+            val d = runCatching { JSONObject(t.sdata.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            ha.service(t.svc.substringBefore('.'), t.svc.substringAfter('.'), d)
+        } else when (t.domain) {
             "script", "scene" -> ha.service(t.domain, "turn_on", data)
             "button", "input_button" -> ha.service(t.domain, "press", data)
+            "group" -> ha.service("homeassistant", if (on) "turn_off" else "turn_on", data)
             "cover" -> ha.service("cover", if (on) "close_cover" else "open_cover", data)
             else -> ha.service(t.domain, if (on) "turn_off" else "turn_on", data)
         }
         if (!t.isAction) {
             val optimistic = when {
                 t.isArea -> if (on) "0" else "1"
-                t.domain == "cover" -> if (on) "closed" else "open"
+                t.svc.isBlank() && t.domain == "cover" -> if (on) "closed" else "open"
                 else -> if (on) "off" else "on"
             }
             WidgetStore.putStates(store, mapOf(t.key to optimistic))
@@ -263,7 +283,7 @@ object WidgetActions {
         val store = Store(ctx)
         val ha = HomeAssistantSource(store)
         val tiles = allTiles(ctx, store)
-        val ents = tiles.filter { !it.isArea && !it.isAction }.map { it.id }.toMutableSet()
+        val ents = tiles.filter { !it.isArea && !it.isAction }.map { it.stateEntity }.toMutableSet()
         val areas = tiles.filter { it.isArea }.map { it.id }
         if (areas.isNotEmpty()) {
             val tpl = areas.joinToString("") { "{{ area_entities('" + it + "') | select('search', '^light[.]') | join(',') }}," }
@@ -445,7 +465,7 @@ class WidgetConfirmActivity : Activity() {
                 } else {
                     AlertDialog.Builder(this@WidgetConfirmActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                         .setTitle("Wyłączyć: ${tile.name}?")
-                        .setMessage(if (tile.icon == "pc") "Gniazdko odetnie prąd – zamknij najpierw system." else "Na pewno wyłączyć?")
+                        .setMessage(if (tile.icon == "pc" && tile.svc.isBlank()) "Gniazdko odetnie prąd – zamknij najpierw system." else "Na pewno wyłączyć?")
                         .setPositiveButton("Wyłącz") { _, _ -> WidgetActions.tapAndRefresh(app, tile) }
                         .setNegativeButton("Anuluj", null)
                         .setOnDismissListener { finish() }

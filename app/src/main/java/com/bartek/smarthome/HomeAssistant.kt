@@ -3,7 +3,12 @@ package com.bartek.smarthome
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeout
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -179,6 +184,61 @@ class HomeAssistantSource(private val store: Store) : DeviceSource {
     /** Creates or replaces a HA automation (same API the HA editor uses; needs an admin token). */
     suspend fun saveAutomation(id: String, config: JSONObject) {
         post("/api/config/automation/config/$id", config)
+    }
+
+    /**
+     * HA WebSocket API (needed for dashboards – REST can't read them). Sends the messages one by one and returns
+     * each "result". Home address first, then the remote one.
+     */
+    suspend fun ws(vararg msgs: JSONObject): List<Any?> {
+        var last: Exception? = null
+        for (base in bases()) {
+            try {
+                return withTimeout(15_000) { wsOnce(base, msgs.toList()) }
+            } catch (e: Exception) {
+                last = e
+                if (e.message?.contains("token") == true) throw e
+            }
+        }
+        throw last ?: IOException("Home Assistant: brak adresu")
+    }
+
+    private suspend fun wsOnce(base: String, msgs: List<JSONObject>): List<Any?> {
+        val url = base.replaceFirst("http", "ws") + "/api/websocket"
+        val ch = Channel<JSONObject>(Channel.UNLIMITED)
+        val socket = Net.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching { ch.trySend(JSONObject(text)) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                ch.close(t)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                ch.close()
+            }
+        })
+        try {
+            ch.receive() // auth_required
+            socket.send(JSONObject().put("type", "auth").put("access_token", store.get(K_TOKEN).trim()).toString())
+            if (ch.receive().optString("type") != "auth_ok") throw IOException("Home Assistant: zły token")
+            val out = mutableListOf<Any?>()
+            msgs.forEachIndexed { i, m ->
+                val id = i + 1
+                socket.send(JSONObject(m.toString()).put("id", id).toString())
+                while (true) {
+                    val r = ch.receive()
+                    if (r.optInt("id") != id) continue
+                    if (!r.optBoolean("success")) throw IOException(r.optJSONObject("error")?.optString("message") ?: "błąd HA")
+                    out += r.opt("result")
+                    break
+                }
+            }
+            return out
+        } finally {
+            socket.close(1000, null)
+        }
     }
 
     /** Renders a HA template – many states in one request. */

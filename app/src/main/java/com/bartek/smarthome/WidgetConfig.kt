@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +30,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Something from Home Assistant that can go on the widget. */
 data class WidgetOption(val type: String, val id: String, val name: String, val sub: String)
@@ -130,6 +134,7 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var picking by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var phones by remember { mutableStateOf<List<String>>(emptyList()) }
     val savedPhone = remember { store.get(K_PHONE) }
@@ -142,7 +147,15 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
         } else {
             try {
                 options = loadOptions(ha)
-                if (tiles.isEmpty()) tiles.addAll(suggest(options))
+                if (tiles.isEmpty()) {
+                    // First choice: the buttons from the phone dashboard, exactly as they work there.
+                    val fromDash = runCatching {
+                        val dash = loadDashboards(ha)
+                        val path = dash.firstOrNull { it.first?.contains("telefon") == true }?.first ?: dash.firstOrNull()?.first
+                        preselect(loadButtons(ha, path))
+                    }.getOrDefault(emptyList())
+                    tiles.addAll(fromDash.ifEmpty { suggest(options) })
+                }
                 phones = runCatching { WidgetActions.phones(ha) }.getOrDefault(emptyList())
                 phone = phones.firstOrNull { it == savedPhone } ?: guessPhone(phones, resolver)
             } catch (e: Exception) {
@@ -173,7 +186,7 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            (if (t.isArea) "Wszystkie światła: " + t.id else t.id) + if (t.confirmOff) " · pyta przed wyłączeniem" else "",
+                            (if (t.isArea) "Wszystkie światła: " + t.id else if (t.svc.isNotBlank()) t.svc + " · stan: " + t.id else t.id) + if (t.confirmOff) " · pyta przed wyłączeniem" else "",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
@@ -218,6 +231,10 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
             }
         }
 
+        OutlinedButton(onClick = { importing = true }, enabled = !loading && error == null, modifier = Modifier.fillMaxWidth()) {
+            Text("Pobierz przyciski z dashboardu HA")
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
                 onClick = { picking = true },
@@ -228,6 +245,12 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
                 Text("Zapisz")
             }
         }
+    }
+
+    if (importing) ImportDialog(ha, onDismiss = { importing = false }) {
+        tiles.clear()
+        tiles.addAll(it)
+        importing = false
     }
 
     if (picking) PickDialog(options, onDismiss = { picking = false }) {
@@ -327,4 +350,147 @@ private fun guessPhone(phones: List<String>, resolver: android.content.ContentRe
     ).filter { it.isNotBlank() }
     return names.firstNotNullOfOrNull { n -> phones.firstOrNull { it.removePrefix("mobile_app_") == n } ?: phones.firstOrNull { it.contains(n) } }
         ?: phones.first()
+}
+
+/** Dashboards: url_path (null = the default one) to title. */
+private suspend fun loadDashboards(ha: HomeAssistantSource): List<Pair<String?, String>> {
+    val r = ha.ws(JSONObject().put("type", "lovelace/dashboards/list")).firstOrNull() as? JSONArray ?: JSONArray()
+    val list = (0 until r.length()).map { r.getJSONObject(it) }
+        .filter { it.optString("url_path").isNotBlank() }
+        .map { Pair<String?, String>(it.optString("url_path"), it.optString("title").ifBlank { it.optString("url_path") }) }
+        .filter { it.first != "map" }
+    return list + listOf<Pair<String?, String>>(null to "Przegląd")
+}
+
+/** Every button/tile card with an entity on the dashboard, with the same tap action. */
+private suspend fun loadButtons(ha: HomeAssistantSource, urlPath: String?): List<WidgetTile> {
+    val msg = JSONObject().put("type", "lovelace/config")
+    if (urlPath != null) msg.put("url_path", urlPath)
+    val cfg = ha.ws(msg).firstOrNull() as? JSONObject ?: return emptyList()
+    val out = LinkedHashMap<String, WidgetTile>()
+    fun walk(x: Any?) {
+        when (x) {
+            is JSONArray -> for (i in 0 until x.length()) walk(x.opt(i))
+            is JSONObject -> {
+                cardTile(x)?.let { t -> if (!out.containsKey(t.name.lowercase())) out[t.name.lowercase()] = t }
+                for (k in x.keys()) if (k !in setOf("tap_action", "hold_action", "double_tap_action")) walk(x.opt(k))
+            }
+        }
+    }
+    walk(cfg.opt("views"))
+    return out.values.toList()
+}
+
+private val NOT_BUTTONS = setOf(
+    "sensor", "binary_sensor", "weather", "person", "device_tracker", "sun", "zone", "todo", "calendar", "camera", "image", "event", "update",
+)
+
+private fun cardTile(o: JSONObject): WidgetTile? {
+    val entity = o.optString("entity")
+    if (o.optString("type").isBlank() || !entity.contains('.') || entity.contains("[[[")) return null
+    val domain = entity.substringBefore('.')
+    val ta = o.optJSONObject("tap_action")
+    val action = ta?.optString("action").orEmpty()
+    if (action in setOf("none", "navigate", "url", "fire-dom-event", "assist", "more-info")) return null
+    val svc = if (action == "perform-action" || action == "call-service") {
+        ta?.optString("perform_action").orEmpty().ifBlank { ta?.optString("service").orEmpty() }
+    } else ""
+    if (svc.isBlank() && domain in NOT_BUTTONS) return null
+    val data = JSONObject()
+    if (svc.isNotBlank() && ta != null) {
+        for (k in listOf("data", "service_data", "target")) {
+            val src = ta.optJSONObject(k) ?: continue
+            for (kk in src.keys()) data.put(kk, src.get(kk))
+        }
+    }
+    val raw = o.optString("name")
+    val name = if (raw.isBlank() || raw.contains("[[[")) entity.substringAfter('.') else raw
+    val icon = WidgetIcons.guess(domain, name + " " + o.optString("icon"), entity)
+    return WidgetTile(
+        "entity", entity, name, icon,
+        confirmOff = ta?.has("confirmation") == true || icon == "pc",
+        svc = svc, sdata = if (svc.isBlank()) "" else data.toString(),
+    )
+}
+
+/** Choinka, Komputer, Telewizor, Sypialnia, Salon, Kuchnia – in that order – when they're on the dashboard. */
+private fun preselect(all: List<WidgetTile>): List<WidgetTile> {
+    val words = listOf(listOf("choink"), listOf("komputer"), listOf("telewiz", "tv"), listOf("sypial"), listOf("salon"), listOf("kuchni"))
+    return words.mapNotNull { w -> all.firstOrNull { t -> w.any { t.name.lowercase().contains(it) } } }.distinct().take(RozanaWidget.MAX)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImportDialog(ha: HomeAssistantSource, onDismiss: () -> Unit, onDone: (List<WidgetTile>) -> Unit) {
+    var dashboards by remember { mutableStateOf<List<Pair<String?, String>>>(emptyList()) }
+    var selected by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf(false) }
+    var buttons by remember { mutableStateOf<List<WidgetTile>>(emptyList()) }
+    val checked = remember { mutableStateListOf<WidgetTile>() }
+    var msg by remember { mutableStateOf<String?>("Wczytuję…") }
+
+    LaunchedEffect(Unit) {
+        try {
+            dashboards = loadDashboards(ha)
+            selected = dashboards.firstOrNull { it.first?.contains("telefon") == true }?.first ?: dashboards.firstOrNull()?.first
+            picked = true
+        } catch (e: Exception) {
+            msg = "Błąd: ${e.message}"
+        }
+    }
+    LaunchedEffect(selected, picked) {
+        if (!picked) return@LaunchedEffect
+        msg = "Wczytuję…"
+        try {
+            buttons = loadButtons(ha, selected)
+            checked.clear()
+            checked.addAll(preselect(buttons))
+            msg = if (buttons.isEmpty()) "Brak przycisków na tym dashboardzie" else null
+        } catch (e: Exception) {
+            buttons = emptyList()
+            msg = "Błąd: ${e.message}"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { onDone(checked.toList()) }, enabled = checked.isNotEmpty()) { Text("Użyj (${checked.size})") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj") } },
+        title = { Text("Z dashboardu") },
+        text = {
+            Column {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dashboards.forEach { d ->
+                        FilterChip(selected = selected == d.first, onClick = { selected = d.first }, label = { Text(d.second) })
+                    }
+                }
+                Text("Zaznacz do 6 – kolejność jak zaznaczasz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                msg?.let { Text(it, modifier = Modifier.padding(vertical = 8.dp)) }
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(buttons.size) { i ->
+                        val t = buttons[i]
+                        val on = checked.contains(t)
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                if (on) checked.remove(t) else if (checked.size < RozanaWidget.MAX) checked.add(t)
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(on, null)
+                            Column(Modifier.weight(1f)) {
+                                Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    if (t.svc.isNotBlank()) t.svc + " · stan: " + t.id else t.id,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
