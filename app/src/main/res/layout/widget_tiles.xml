@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="2dp">
+    android:padding="0dp">
 
     <TextView
         android:id="@+id/empty"
@@ -31,18 +31,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_margin="3dp"
+                android:layout_margin="2dp"
                 android:background="@drawable/w_tile_bg"
                 android:orientation="vertical"
                 android:gravity="center_vertical"
-                android:paddingStart="10dp"
+                android:paddingStart="14dp"
                 android:paddingEnd="8dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
 
                 <FrameLayout
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
 
                     <ImageView
                         android:id="@+id/circle0"
@@ -52,8 +52,8 @@
 
                     <ImageView
                         android:id="@+id/icon0"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_w_power" />
                 </FrameLayout>
@@ -61,13 +61,13 @@
                 <TextView
                     android:id="@+id/name0"
                     android:layout_width="match_parent"
-                    android:layout_height="18dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="24dp"
+                    android:layout_marginTop="8dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="10sp"
-                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeMaxTextSize="18sp"
                     android:textColor="#FFE3E3E3"
                     android:textStyle="bold" />
 
@@ -78,7 +78,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="#FF9AA0A6"
-                    android:textSize="11sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -86,18 +86,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_margin="3dp"
+                android:layout_margin="2dp"
                 android:background="@drawable/w_tile_bg"
                 android:orientation="vertical"
                 android:gravity="center_vertical"
-                android:paddingStart="10dp"
+                android:paddingStart="14dp"
                 android:paddingEnd="8dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
 
                 <FrameLayout
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
 
                     <ImageView
                         android:id="@+id/circle1"
@@ -107,8 +107,8 @@
 
                     <ImageView
                         android:id="@+id/icon1"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_w_power" />
                 </FrameLayout>
@@ -116,13 +116,13 @@
                 <TextView
                     android:id="@+id/name1"
                     android:layout_width="match_parent"
-                    android:layout_height="18dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="24dp"
+                    android:layout_marginTop="8dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="10sp"
-                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeMaxTextSize="18sp"
                     android:textColor="#FFE3E3E3"
                     android:textStyle="bold" />
 
@@ -133,7 +133,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="#FF9AA0A6"
-                    android:textSize="11sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -141,18 +141,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_margin="3dp"
+                android:layout_margin="2dp"
                 android:background="@drawable/w_tile_bg"
                 android:orientation="vertical"
                 android:gravity="center_vertical"
-                android:paddingStart="10dp"
+                android:paddingStart="14dp"
                 android:paddingEnd="8dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
 
                 <FrameLayout
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
 
                     <ImageView
                         android:id="@+id/circle2"
@@ -162,8 +162,8 @@
 
                     <ImageView
                         android:id="@+id/icon2"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_w_power" />
                 </FrameLayout>
@@ -171,13 +171,13 @@
                 <TextView
                     android:id="@+id/name2"
                     android:layout_width="match_parent"
-                    android:layout_height="18dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="24dp"
+                    android:layout_marginTop="8dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="10sp"
-                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeMaxTextSize="18sp"
                     android:textColor="#FFE3E3E3"
                     android:textStyle="bold" />
 
@@ -188,7 +188,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="#FF9AA0A6"
-                    android:textSize="11sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
     </LinearLayout>
@@ -205,18 +205,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_margin="3dp"
+                android:layout_margin="2dp"
                 android:background="@drawable/w_tile_bg"
                 android:orientation="vertical"
                 android:gravity="center_vertical"
-                android:paddingStart="10dp"
+                android:paddingStart="14dp"
                 android:paddingEnd="8dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
 
                 <FrameLayout
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
 
                     <ImageView
                         android:id="@+id/circle3"
@@ -226,8 +226,8 @@
 
                     <ImageView
                         android:id="@+id/icon3"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_w_power" />
                 </FrameLayout>
@@ -235,13 +235,13 @@
                 <TextView
                     android:id="@+id/name3"
                     android:layout_width="match_parent"
-                    android:layout_height="18dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="24dp"
+                    android:layout_marginTop="8dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="10sp"
-                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeMaxTextSize="18sp"
                     android:textColor="#FFE3E3E3"
                     android:textStyle="bold" />
 
@@ -252,7 +252,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="#FF9AA0A6"
-                    android:textSize="11sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -260,18 +260,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_margin="3dp"
+                android:layout_margin="2dp"
                 android:background="@drawable/w_tile_bg"
                 android:orientation="vertical"
                 android:gravity="center_vertical"
-                android:paddingStart="10dp"
+                android:paddingStart="14dp"
                 android:paddingEnd="8dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
 
                 <FrameLayout
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
 
                     <ImageView
                         android:id="@+id/circle4"
@@ -281,8 +281,8 @@
 
                     <ImageView
                         android:id="@+id/icon4"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_w_power" />
                 </FrameLayout>
@@ -290,13 +290,13 @@
                 <TextView
                     android:id="@+id/name4"
                     android:layout_width="match_parent"
-                    android:layout_height="18dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="24dp"
+                    android:layout_marginTop="8dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="10sp"
-                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeMaxTextSize="18sp"
                     android:textColor="#FFE3E3E3"
                     android:textStyle="bold" />
 
@@ -307,7 +307,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="#FF9AA0A6"
-                    android:textSize="11sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -315,18 +315,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_margin="3dp"
+                android:layout_margin="2dp"
                 android:background="@drawable/w_tile_bg"
                 android:orientation="vertical"
                 android:gravity="center_vertical"
-                android:paddingStart="10dp"
+                android:paddingStart="14dp"
                 android:paddingEnd="8dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
 
                 <FrameLayout
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
 
                     <ImageView
                         android:id="@+id/circle5"
@@ -336,8 +336,8 @@
 
                     <ImageView
                         android:id="@+id/icon5"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_w_power" />
                 </FrameLayout>
@@ -345,13 +345,13 @@
                 <TextView
                     android:id="@+id/name5"
                     android:layout_width="match_parent"
-                    android:layout_height="18dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="24dp"
+                    android:layout_marginTop="8dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="10sp"
-                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeMaxTextSize="18sp"
                     android:textColor="#FFE3E3E3"
                     android:textStyle="bold" />
 
@@ -362,7 +362,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="#FF9AA0A6"
-                    android:textSize="11sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
     </LinearLayout>

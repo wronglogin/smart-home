@@ -25,6 +25,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +185,12 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
         )
         error?.let { Text(it, color = Color(0xFFFFB4AB)) }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+        if (tiles.isNotEmpty()) {
+            Text("Układ widgetu – przytrzymaj kafelek i przeciągnij, by zmienić kolejność. Stuknij, by edytować.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ReorderGrid(tiles) { editing = it }
+        }
 
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tiles.size) { i ->
@@ -493,4 +511,65 @@ private fun ImportDialog(ha: HomeAssistantSource, onDismiss: () -> Unit, onDone:
             }
         },
     )
+}
+
+/** Preview of the widget (3 × 2) where tiles are dragged into a new order. */
+@Composable
+private fun ReorderGrid(tiles: SnapshotStateList<WidgetTile>, onEdit: (Int) -> Unit) {
+    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var cell by remember { mutableStateOf(IntSize.Zero) }
+    val gapPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val rows = if (tiles.size > 3) 2 else 1
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (r in 0 until rows) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (c in 0 until 3) {
+                    val i = r * 3 + c
+                    Box(Modifier.weight(1f).height(92.dp)) {
+                        val t = tiles.getOrNull(i)
+                        if (t != null) {
+                            val dragging = dragIndex == i
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .onSizeChanged { cell = it }
+                                    .zIndex(if (dragging) 1f else 0f)
+                                    .offset { if (dragging) IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) else IntOffset.Zero }
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (dragging) Color(0xFF3D4A66) else Palette.Tile)
+                                    .pointerInput(i, tiles.size) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dragIndex = i; dragOffset = Offset.Zero },
+                                            onDrag = { change, amount -> change.consume(); dragOffset += amount },
+                                            onDragEnd = {
+                                                val from = dragIndex
+                                                if (from != null && cell.width > 0) {
+                                                    val dc = (dragOffset.x / (cell.width + gapPx)).roundToInt()
+                                                    val dr = (dragOffset.y / (cell.height + gapPx)).roundToInt()
+                                                    val col = (from % 3 + dc).coerceIn(0, 2)
+                                                    val row = (from / 3 + dr).coerceIn(0, 1)
+                                                    val to = (row * 3 + col).coerceIn(0, tiles.lastIndex)
+                                                    if (to != from) tiles.add(to, tiles.removeAt(from))
+                                                }
+                                                dragIndex = null
+                                                dragOffset = Offset.Zero
+                                            },
+                                            onDragCancel = { dragIndex = null; dragOffset = Offset.Zero },
+                                        )
+                                    }
+                                    .clickable { onEdit(i) }
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                TileIcon(t.icon, true)
+                                Spacer(Modifier.height(6.dp))
+                                Text(t.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
