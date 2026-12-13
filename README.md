@@ -35,6 +35,17 @@ Nowa wersja instaluje się na starej – konta, pokoje i ulubione zostają.
   (jasność, kolor, pozycja rolety, pilot TV, pokój, nazwa, ulubione).
 - Pokoje i nazwy ustawiasz w szczegółach urządzenia – są zapisane tylko w telefonie.
 
+## Widget na ekran główny
+
+Przytrzymaj pusty ekran → Widżety → **Różana** → „Przyciski Różana”. Otworzy się wybór przycisków (do 6)
+z Home Assistant: dowolna encja (gniazdko, TV, skrypt, scena…) albo **„Światła – pokój”**, czyli wszystkie
+światła w obszarze HA. Na start aplikacja sama proponuje Choinkę, Komputer, TV i światła sypialni, salonu i kuchni.
+
+- Stuknięcie włącza/wyłącza (najpierw sprawdza aktualny stan w HA, więc zmiany głosem nie mylą widgetu).
+- Przy przycisku z opcją „Pytaj przed wyłączeniem” (domyślnie Komputer) wyłączenie trzeba potwierdzić.
+- Stan odświeża się po stuknięciu, po wyjściu z aplikacji i co 30 minut.
+- Zmiana przycisków: przytrzymaj widget → Ustawienia (Android 12+).
+
 ## Ograniczenia
 
 - Tapo i telewizory działają tylko w domowej sieci.

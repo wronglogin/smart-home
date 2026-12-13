@@ -168,6 +168,14 @@ class HomeAssistantSource(private val store: Store) : DeviceSource {
         post("/api/services/$domain/$service", data)
     }
 
+    /** Runs any HA service (data may hold entity_id or area_id). Used by the home-screen widget. */
+    suspend fun service(domain: String, service: String, data: JSONObject) {
+        post("/api/services/$domain/$service", data)
+    }
+
+    /** Renders a HA template – many states in one request. */
+    suspend fun render(template: String): String = post("/api/template", JSONObject().put("template", template))
+
     /** Sends a spoken sentence to HA's Polish Assist; returns its answer and the names of the devices it switched. */
     suspend fun converse(text: String): Pair<String, List<String>> {
         val o = JSONObject(post("/api/conversation/process", JSONObject().put("text", text).put("language", "pl")))

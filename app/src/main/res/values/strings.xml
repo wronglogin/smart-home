@@ -2,4 +2,6 @@
 <resources>
     <string name="voice_short">Komenda głosowa</string>
     <string name="voice_long">Powiedz komendę</string>
+    <string name="widget_name">Przyciski Różana</string>
+    <string name="widget_desc">Do 6 przycisków z Home Assistant</string>
 </resources>

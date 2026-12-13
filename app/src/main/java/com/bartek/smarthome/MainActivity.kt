@@ -48,6 +48,12 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    /** Leaving the app: the home-screen widget shows what was just switched here. */
+    override fun onStop() {
+        super.onStop()
+        WidgetActions.refreshAll(this)
+    }
+
     private fun handle(i: Intent?) {
         if (i?.action == ACTION_VOICE) vm.voiceRequested = true
     }

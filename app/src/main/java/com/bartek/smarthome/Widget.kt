@@ -1,0 +1,387 @@
+package com.bartek.smarthome
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.RemoteViews
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * One button on the home-screen widget: a Home Assistant entity, or "all lights in an area".
+ * type = "entity" | "area"; icon = key from [WidgetIcons].
+ */
+data class WidgetTile(
+    val type: String,
+    val id: String,
+    val name: String,
+    val icon: String,
+    val confirmOff: Boolean = false,
+) {
+    val isArea: Boolean get() = type == "area"
+    val domain: String get() = if (isArea) "light" else id.substringBefore(".")
+    val key: String get() = "$type:$id"
+    /** Scripts, scenes and buttons have no on/off – a tap just runs them. */
+    val isAction: Boolean get() = !isArea && domain in setOf("script", "scene", "button", "input_button")
+
+    fun toJson(): JSONObject = JSONObject().put("t", type).put("id", id).put("n", name).put("i", icon).put("c", confirmOff)
+
+    companion object {
+        fun from(o: JSONObject) = WidgetTile(
+            o.optString("t", "entity"), o.optString("id"), o.optString("n"), o.optString("i"), o.optBoolean("c", false),
+        )
+    }
+}
+
+/** Icons for the tiles (drawable + colour used when the device is on). */
+object WidgetIcons {
+    data class Icon(val key: String, val res: Int, val accent: Int)
+
+    val all = listOf(
+        Icon("bulb", R.drawable.ic_w_bulb, 0xFFFFC107.toInt()),
+        Icon("tree", R.drawable.ic_w_tree, 0xFF66BB6A.toInt()),
+        Icon("pc", R.drawable.ic_w_pc, 0xFF4FC3F7.toInt()),
+        Icon("tv", R.drawable.ic_w_tv, 0xFF9FA8DA.toInt()),
+        Icon("plug", R.drawable.ic_w_plug, 0xFFFFC107.toInt()),
+        Icon("blinds", R.drawable.ic_w_blinds, 0xFFA1887F.toInt()),
+        Icon("play", R.drawable.ic_w_play, 0xFFA8C7FA.toInt()),
+        Icon("power", R.drawable.ic_w_power, 0xFFA8C7FA.toInt()),
+    )
+
+    fun get(key: String): Icon = all.firstOrNull { it.key == key } ?: all.last()
+
+    /** Picks an icon from the domain and the name. */
+    fun guess(domain: String, name: String, id: String): String {
+        val s = (name + " " + id).lowercase()
+        return when {
+            "choink" in s || "tree" in s -> "tree"
+            "komputer" in s || " pc" in " $s" || "computer" in s -> "pc"
+            domain == "media_player" || "tv" in s || "telewiz" in s -> "tv"
+            domain == "light" || "światł" in s || "lamp" in s -> "bulb"
+            domain == "cover" -> "blinds"
+            domain in setOf("script", "scene", "button", "input_button") -> "play"
+            domain == "switch" -> "plug"
+            else -> "power"
+        }
+    }
+}
+
+/** Saved widget setup and last known states (in the app's normal settings). */
+object WidgetStore {
+    private const val K_STATES = "widget_states"
+    private const val K_LAST = "widget_last"
+
+    fun tiles(store: Store, widgetId: Int): List<WidgetTile> = parse(store.get("widget:$widgetId"))
+
+    fun lastUsed(store: Store): List<WidgetTile> = parse(store.get(K_LAST))
+
+    fun save(store: Store, widgetId: Int, list: List<WidgetTile>) {
+        val a = JSONArray()
+        list.forEach { a.put(it.toJson()) }
+        store.set("widget:$widgetId", a.toString())
+        store.set(K_LAST, a.toString())
+    }
+
+    fun remove(store: Store, widgetId: Int) = store.remove("widget:$widgetId")
+
+    private fun parse(s: String): List<WidgetTile> = try {
+        val a = JSONArray(s.ifBlank { "[]" })
+        (0 until a.length()).map { WidgetTile.from(a.getJSONObject(it)) }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun states(store: Store): Map<String, String> = try {
+        val o = JSONObject(store.get(K_STATES).ifBlank { "{}" })
+        o.keys().asSequence().associateWith { o.optString(it) }
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    fun putStates(store: Store, m: Map<String, String>) {
+        val o = JSONObject()
+        (states(store) + m).forEach { (k, v) -> o.put(k, v) }
+        store.set(K_STATES, o.toString())
+    }
+
+    fun isOn(t: WidgetTile, state: String?): Boolean {
+        if (state == null || t.isAction) return false
+        if (t.isArea) return (state.trim().toIntOrNull() ?: 0) > 0
+        return when (state) {
+            "off", "standby", "unavailable", "unknown", "closed", "" -> false
+            else -> true
+        }
+    }
+
+    fun label(t: WidgetTile, state: String?): String {
+        if (t.isAction) return if (t.domain == "scene") "Aktywuj" else "Uruchom"
+        if (state == null) return "…"
+        if (t.isArea) {
+            val n = state.trim().toIntOrNull() ?: return "Niedostępne"
+            return if (n > 1) "Włączone ($n)" else if (n == 1) "Włączone" else "Wyłączone"
+        }
+        return when (state) {
+            "unavailable" -> "Niedostępne"
+            "unknown" -> "Nieznany"
+            "on" -> "Włączone"
+            "off" -> "Wyłączone"
+            "standby" -> "Uśpiony"
+            "playing" -> "Odtwarza"
+            "paused" -> "Pauza"
+            "idle" -> "Włączony"
+            "open" -> "Otwarte"
+            "closed" -> "Zamknięte"
+            "opening" -> "Otwiera się"
+            "closing" -> "Zamyka się"
+            else -> state
+        }
+    }
+}
+
+/** Talks to Home Assistant for the widget. */
+object WidgetActions {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun allTiles(ctx: Context, store: Store): List<WidgetTile> {
+        val mgr = AppWidgetManager.getInstance(ctx)
+        val ids = mgr.getAppWidgetIds(ComponentName(ctx, RozanaWidget::class.java))
+        return ids.flatMap { WidgetStore.tiles(store, it) }.distinctBy { it.key }
+    }
+
+    /** Fetches the states of the given tiles (all widgets when null) in one request and saves them. */
+    suspend fun fetch(ctx: Context, only: List<WidgetTile>? = null) {
+        val store = Store(ctx)
+        val ha = HomeAssistantSource(store)
+        if (!ha.isConfigured()) return
+        val tiles = (only ?: allTiles(ctx, store)).filter { !it.isAction }.distinctBy { it.key }
+        if (tiles.isEmpty()) return
+        val tpl = StringBuilder()
+        for (t in tiles) {
+            tpl.append(t.key).append('=')
+            if (t.isArea) tpl.append("{{ area_entities('").append(t.id).append("') | select('search', '^light[.]') | select('is_state', 'on') | list | count }}")
+            else tpl.append("{{ states('").append(t.id).append("') }}")
+            tpl.append('\n')
+        }
+        val out = ha.render(tpl.toString())
+        val m = out.lines().mapNotNull { l ->
+            val i = l.indexOf('=')
+            if (i <= 0) null else l.substring(0, i).trim() to l.substring(i + 1).trim()
+        }.toMap()
+        WidgetStore.putStates(store, m)
+    }
+
+    /** Switches the tile: fresh state first (so voice/automation changes are respected), then on/off. */
+    suspend fun tap(ctx: Context, t: WidgetTile) {
+        val store = Store(ctx)
+        val ha = HomeAssistantSource(store)
+        if (!ha.isConfigured()) throw IllegalStateException("Ustaw Home Assistant w aplikacji Różana")
+        withTimeoutOrNull(3500) { runCatching { fetch(ctx, listOf(t)) } }
+        val on = WidgetStore.isOn(t, WidgetStore.states(store)[t.key])
+        val data = if (t.isArea) JSONObject().put("area_id", t.id) else JSONObject().put("entity_id", t.id)
+        when (t.domain) {
+            "script", "scene" -> ha.service(t.domain, "turn_on", data)
+            "button", "input_button" -> ha.service(t.domain, "press", data)
+            "cover" -> ha.service("cover", if (on) "close_cover" else "open_cover", data)
+            else -> ha.service(t.domain, if (on) "turn_off" else "turn_on", data)
+        }
+        if (!t.isAction) {
+            val optimistic = when {
+                t.isArea -> if (on) "0" else "1"
+                t.domain == "cover" -> if (on) "closed" else "open"
+                else -> if (on) "off" else "on"
+            }
+            WidgetStore.putStates(store, mapOf(t.key to optimistic))
+        }
+    }
+
+    /** Tap → switch → redraw at once → check the real state a moment later. */
+    fun tapAndRefresh(ctx: Context, t: WidgetTile, done: () -> Unit = {}) {
+        val app = ctx.applicationContext
+        scope.launch {
+            try {
+                tap(app, t)
+                RozanaWidget.redrawAll(app)
+                delay(1500)
+                runCatching { fetch(app) }
+                RozanaWidget.redrawAll(app)
+            } catch (e: Exception) {
+                toast(app, "${t.name}: ${e.message ?: "błąd"}")
+            } finally {
+                done()
+            }
+        }
+    }
+
+    /** Refreshes every widget from HA (in the background). */
+    fun refreshAll(ctx: Context, done: () -> Unit = {}) {
+        val app = ctx.applicationContext
+        scope.launch {
+            try {
+                runCatching { fetch(app) }
+                RozanaWidget.redrawAll(app)
+            } finally {
+                done()
+            }
+        }
+    }
+
+    fun toast(ctx: Context, msg: String) {
+        Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+    }
+}
+
+/** Home-screen widget with up to 6 buttons styled like the Home Assistant dashboard tiles. */
+class RozanaWidget : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { draw(context, manager, it) }
+        val pending = goAsync()
+        WidgetActions.refreshAll(context) { pending.finish() }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val store = Store(context)
+        appWidgetIds.forEach { WidgetStore.remove(store, it) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action != ACTION_TAP) return
+        val wid = intent.getIntExtra(EXTRA_WIDGET, -1)
+        val slot = intent.getIntExtra(EXTRA_SLOT, -1)
+        val tile = WidgetStore.tiles(Store(context), wid).getOrNull(slot) ?: return
+        val pending = goAsync()
+        WidgetActions.tapAndRefresh(context, tile) { pending.finish() }
+    }
+
+    companion object {
+        const val ACTION_TAP = "com.bartek.smarthome.WIDGET_TAP"
+        const val EXTRA_WIDGET = "widget"
+        const val EXTRA_SLOT = "slot"
+        const val MAX = 6
+
+        private val TILE = intArrayOf(R.id.tile0, R.id.tile1, R.id.tile2, R.id.tile3, R.id.tile4, R.id.tile5)
+        private val CIRCLE = intArrayOf(R.id.circle0, R.id.circle1, R.id.circle2, R.id.circle3, R.id.circle4, R.id.circle5)
+        private val ICON = intArrayOf(R.id.icon0, R.id.icon1, R.id.icon2, R.id.icon3, R.id.icon4, R.id.icon5)
+        private val NAME = intArrayOf(R.id.name0, R.id.name1, R.id.name2, R.id.name3, R.id.name4, R.id.name5)
+        private val STATE = intArrayOf(R.id.state0, R.id.state1, R.id.state2, R.id.state3, R.id.state4, R.id.state5)
+
+        private val OFF_CIRCLE = 0xFF3A3C3F.toInt()
+        private val OFF_ICON = 0xFFC4C7C5.toInt()
+
+        fun redrawAll(ctx: Context) {
+            val mgr = AppWidgetManager.getInstance(ctx)
+            mgr.getAppWidgetIds(ComponentName(ctx, RozanaWidget::class.java)).forEach { draw(ctx, mgr, it) }
+        }
+
+        fun draw(ctx: Context, mgr: AppWidgetManager, wid: Int) {
+            val store = Store(ctx)
+            val tiles = WidgetStore.tiles(store, wid).take(MAX)
+            val states = WidgetStore.states(store)
+            val rv = RemoteViews(ctx.packageName, R.layout.widget_tiles)
+
+            if (tiles.isEmpty()) {
+                rv.setViewVisibility(R.id.empty, View.VISIBLE)
+                rv.setViewVisibility(R.id.row0, View.GONE)
+                rv.setViewVisibility(R.id.row1, View.GONE)
+                val i = Intent(ctx, WidgetConfigActivity::class.java)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                rv.setOnClickPendingIntent(
+                    R.id.empty,
+                    PendingIntent.getActivity(ctx, wid * 10 + 9, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                )
+                mgr.updateAppWidget(wid, rv)
+                return
+            }
+
+            rv.setViewVisibility(R.id.empty, View.GONE)
+            rv.setViewVisibility(R.id.row0, View.VISIBLE)
+            rv.setViewVisibility(R.id.row1, if (tiles.size > 3) View.VISIBLE else View.GONE)
+
+            for (i in 0 until MAX) {
+                val t = tiles.getOrNull(i)
+                if (t == null) {
+                    rv.setViewVisibility(TILE[i], View.INVISIBLE)
+                    continue
+                }
+                rv.setViewVisibility(TILE[i], View.VISIBLE)
+                val st = states[t.key]
+                val on = WidgetStore.isOn(t, st)
+                val icon = WidgetIcons.get(t.icon)
+                rv.setImageViewResource(ICON[i], icon.res)
+                rv.setInt(ICON[i], "setColorFilter", if (on || t.isAction) icon.accent else OFF_ICON)
+                rv.setInt(CIRCLE[i], "setColorFilter", if (on || t.isAction) (icon.accent and 0x00FFFFFF) or 0x40000000 else OFF_CIRCLE)
+                rv.setTextViewText(NAME[i], t.name)
+                rv.setTextViewText(STATE[i], WidgetStore.label(t, st))
+
+                val pi = if (t.confirmOff) {
+                    val intent = Intent(ctx, WidgetConfirmActivity::class.java)
+                        .putExtra(EXTRA_WIDGET, wid).putExtra(EXTRA_SLOT, i)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                    PendingIntent.getActivity(ctx, wid * 10 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                } else {
+                    val intent = Intent(ctx, RozanaWidget::class.java).setAction(ACTION_TAP)
+                        .putExtra(EXTRA_WIDGET, wid).putExtra(EXTRA_SLOT, i)
+                    PendingIntent.getBroadcast(ctx, wid * 10 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                }
+                rv.setOnClickPendingIntent(TILE[i], pi)
+            }
+            mgr.updateAppWidget(wid, rv)
+        }
+    }
+}
+
+/**
+ * Opened by tiles with "ask before switching off" (e.g. the computer plug):
+ * switching on happens at once, switching off asks first.
+ */
+class WidgetConfirmActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val wid = intent.getIntExtra(RozanaWidget.EXTRA_WIDGET, -1)
+        val slot = intent.getIntExtra(RozanaWidget.EXTRA_SLOT, -1)
+        val tile = WidgetStore.tiles(Store(this), wid).getOrNull(slot)
+        if (tile == null) {
+            finish()
+            return
+        }
+        val app = applicationContext
+        WidgetActions.scope.launch {
+            withTimeoutOrNull(3500) { runCatching { WidgetActions.fetch(app, listOf(tile)) } }
+            val on = WidgetStore.isOn(tile, WidgetStore.states(Store(app))[tile.key])
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                if (!on) {
+                    WidgetActions.tapAndRefresh(app, tile)
+                    finish()
+                } else {
+                    AlertDialog.Builder(this@WidgetConfirmActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Wyłączyć: ${tile.name}?")
+                        .setMessage(if (tile.icon == "pc") "Gniazdko odetnie prąd – zamknij najpierw system." else "Na pewno wyłączyć?")
+                        .setPositiveButton("Wyłącz") { _, _ -> WidgetActions.tapAndRefresh(app, tile) }
+                        .setNegativeButton("Anuluj", null)
+                        .setOnDismissListener { finish() }
+                        .show()
+                }
+            }
+        }
+    }
+}
