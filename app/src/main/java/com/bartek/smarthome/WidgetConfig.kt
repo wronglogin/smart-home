@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -178,9 +179,10 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
     }
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Widget Różana", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Do 6 przycisków. Stuknięcie włącza lub wyłącza. Dotknij przycisku na liście, by zmienić nazwę i ikonę.",
+            "Do 6 przycisków. Stuknięcie włącza lub wyłącza. Większe kafelki: rozciągnij widget na ekranie wyżej (np. 4×3).",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         error?.let { Text(it, color = Color(0xFFFFB4AB)) }
@@ -192,8 +194,8 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
             ReorderGrid(tiles) { editing = it }
         }
 
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tiles.size) { i ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in tiles.indices) {
                 val t = tiles[i]
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Tile)
@@ -252,6 +254,8 @@ private fun WidgetConfigScreen(store: Store, start: List<WidgetTile>, onSave: (L
         OutlinedButton(onClick = { importing = true }, enabled = !loading && error == null, modifier = Modifier.fillMaxWidth()) {
             Text("Pobierz przyciski z dashboardu HA")
         }
+
+      }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(

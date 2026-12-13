@@ -381,11 +381,26 @@ class RozanaWidget : AppWidgetProvider() {
             mgr.getAppWidgetIds(ComponentName(ctx, RozanaWidget::class.java)).forEach { draw(ctx, mgr, it) }
         }
 
+        /** Small layout for a 4×2 widget, a big one once the widget is stretched taller (Android 12+ picks by size). */
         fun draw(ctx: Context, mgr: AppWidgetManager, wid: Int) {
+            val views = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                RemoteViews(
+                    mapOf(
+                        android.util.SizeF(100f, 50f) to build(ctx, wid, R.layout.widget_tiles),
+                        android.util.SizeF(100f, 260f) to build(ctx, wid, R.layout.widget_tiles_large),
+                    ),
+                )
+            } else {
+                build(ctx, wid, R.layout.widget_tiles)
+            }
+            mgr.updateAppWidget(wid, views)
+        }
+
+        private fun build(ctx: Context, wid: Int, layout: Int): RemoteViews {
             val store = Store(ctx)
             val tiles = WidgetStore.tiles(store, wid).take(MAX)
             val states = WidgetStore.states(store)
-            val rv = RemoteViews(ctx.packageName, R.layout.widget_tiles)
+            val rv = RemoteViews(ctx.packageName, layout)
 
             if (tiles.isEmpty()) {
                 rv.setViewVisibility(R.id.empty, View.VISIBLE)
@@ -398,8 +413,7 @@ class RozanaWidget : AppWidgetProvider() {
                     R.id.empty,
                     PendingIntent.getActivity(ctx, wid * 10 + 9, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
                 )
-                mgr.updateAppWidget(wid, rv)
-                return
+                return rv
             }
 
             rv.setViewVisibility(R.id.empty, View.GONE)
@@ -434,7 +448,7 @@ class RozanaWidget : AppWidgetProvider() {
                 }
                 rv.setOnClickPendingIntent(TILE[i], pi)
             }
-            mgr.updateAppWidget(wid, rv)
+            return rv
         }
     }
 }
